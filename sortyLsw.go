@@ -263,7 +263,7 @@ isort:
 func gLong(lsw Lesswap, lo, hi int, sv *syncVar) {
 	long(lsw, lo, hi, sv)
 
-	if atomic.AddUint64(&sv.nGor, ^uint64(0)) == 0 { // decrease goroutine counter
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 { // decrease goroutine counter
 		sv.done <- 0 // we are the last, all done
 	}
 }
@@ -299,7 +299,7 @@ start:
 		return
 	}
 
-	// max goroutines? not atomic but good enough
+	// max goroutines?
 	if sv == nil || gorFull(sv) {
 		long(lsw, l, h, sv) // recurse on the shorter range
 		goto start
@@ -307,7 +307,7 @@ start:
 
 	// new-goroutine sort on the longer range only when
 	// both ranges are big and max goroutines is not exceeded
-	atomic.AddUint64(&sv.nGor, 1) // increase goroutine counter
+	atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 	go gLong(lsw, lo, hi, sv)
 	lo, hi = l, h
 	goto start
@@ -333,15 +333,23 @@ start:
 // [Lesswap] is a contract between users and sorty. Strict
 // comparator, r!=s check, swap and returns are all necessary.
 //
-// An optional maxGor overrides [MaxGor] for this call, including the caller.
-// Values 0 and 1 disable concurrency. If omitted, the live global MaxGor is used.
-// Passing more than one maxGor value panics.
+// The goroutine limit is the default set by [SetMaxGor] when the call starts.
 //
 //go:nosplit
-func Sort(n int, lsw Lesswap, maxGor ...uint64) {
-	limit := sortLimit(maxGor)
+func Sort(n int, lsw Lesswap) {
+	SortMG(n, lsw, int(atomic.LoadUint32(&_maxGor)))
+}
+
+// SortMG sorts the underlying collection like [Sort], using maxGor as this
+// call's goroutine limit, including the caller. Values are clamped to the range
+// from [GorLow] to [GorHigh]. A limit of 1 disables concurrency. The default set
+// by [SetMaxGor] does not affect this call.
+//
+//go:nosplit
+func SortMG(n int, lsw Lesswap, maxGor int) {
+	limit := clampMaxGor(maxGor)
 	n-- // high index
-	if n <= 2*MaxLenRecFC || limit.value() <= 1 {
+	if n <= 2*MaxLenRecFC || limit <= 1 {
 
 		if n >= MaxLenRecFC { // single-goroutine sorting
 			long(lsw, 0, n, nil)
@@ -354,7 +362,7 @@ func Sort(n int, lsw Lesswap, maxGor ...uint64) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
+	sv := syncVar{nGor: 1, maxGor: limit, done: make(chan int)}
 	lo, hi := 0, n
 	for {
 		// concurrent dual partitioning with done
@@ -371,7 +379,7 @@ func Sort(n int, lsw Lesswap, maxGor ...uint64) {
 
 		// handle shorter range
 		if n >= MaxLenRecFC {
-			atomic.AddUint64(&sv.nGor, 1) // increase goroutine counter
+			atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 			go gLong(lsw, l, h, &sv)
 
 		} else if n >= MaxLenInsFC {
@@ -389,7 +397,7 @@ func Sort(n int, lsw Lesswap, maxGor ...uint64) {
 
 	long(lsw, lo, hi, &sv) // we know hi-lo >= MaxLenRecFC
 
-	if atomic.AddUint64(&sv.nGor, ^uint64(0)) != 0 { // decrease goroutine counter
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) != 0 { // decrease goroutine counter
 		<-sv.done // we are not the last, wait
 	}
 }

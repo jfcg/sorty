@@ -6,7 +6,10 @@
 
 package sorty
 
-import "reflect"
+import (
+	"reflect"
+	"sync/atomic"
+)
 
 // IsSortedSlice returns 0 if ar is sorted in ascending order, otherwise
 // it returns i > 0 with ar[i] < ar[i-1]. ar's (underlying) type can be
@@ -49,29 +52,35 @@ func IsSortedSlice(ar any) int {
 //
 // otherwise it panics.
 //
-// An optional maxGor overrides [MaxGor] for this call, including the caller.
-// Values 0 and 1 disable concurrency. If omitted, the live global MaxGor is used.
-// Passing more than one maxGor value panics.
-func SortSlice(ar any, maxGor ...uint64) {
-	limit := sortLimit(maxGor)
+// The goroutine limit is the default set by [SetMaxGor] when the call starts.
+func SortSlice(ar any) {
+	SortSliceMG(ar, int(atomic.LoadUint32(&_maxGor)))
+}
+
+// SortSliceMG sorts ar like [SortSlice], using maxGor as this call's goroutine
+// limit, including the caller. Values are clamped to the range from [GorLow] to
+// [GorHigh]. A limit of 1 disables concurrency. The default set by [SetMaxGor]
+// does not affect this call.
+func SortSliceMG(ar any, maxGor int) {
+	limit := clampMaxGor(maxGor)
 	ptr, len, kind := extractSK(ar)
 	switch kind {
 	case reflect.Int32:
-		sortI(toSlc[int32](ptr, len), limit)
+		sortIMG(toSlc[int32](ptr, len), limit)
 	case reflect.Int64:
-		sortI(toSlc[int64](ptr, len), limit)
+		sortIMG(toSlc[int64](ptr, len), limit)
 	case reflect.Uint32:
-		sortI(toSlc[uint32](ptr, len), limit)
+		sortIMG(toSlc[uint32](ptr, len), limit)
 	case reflect.Uint64:
-		sortI(toSlc[uint64](ptr, len), limit)
+		sortIMG(toSlc[uint64](ptr, len), limit)
 	case reflect.Float32:
-		sortF(toSlc[float32](ptr, len), limit)
+		sortFMG(toSlc[float32](ptr, len), limit)
 	case reflect.Float64:
-		sortF(toSlc[float64](ptr, len), limit)
+		sortFMG(toSlc[float64](ptr, len), limit)
 	case sliceBias + reflect.Uint8: // [][]byte
-		sortB(toSlc[[]byte](ptr, len), limit)
+		sortBMG(toSlc[[]byte](ptr, len), limit)
 	case reflect.String:
-		sortS(toSlc[string](ptr, len), limit)
+		sortSMG(toSlc[string](ptr, len), limit)
 	default:
 		panic("sorty: SortSlice: invalid input type")
 	}

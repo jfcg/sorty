@@ -158,7 +158,7 @@ func U4toF8(buf []uint32) any {
 }
 
 func sortSignal(buf []uint32, prepare func([]uint32) any, ch chan struct{}) {
-	copyPrepSortTest(buf, prepare, sortSliceDefault)
+	copyPrepSortTest(buf, prepare, SortSlice)
 	if ch != nil {
 		ch <- struct{}{}
 	}
@@ -175,7 +175,8 @@ func TestConcurrent(t *testing.T) {
 	lsPrep := [4]func([]uint32) any{U4toU8, U4toI4, U4toI8, U4toF8}
 	tch := make(chan struct{})
 
-	for MaxGor = 2; MaxGor <= 4; MaxGor++ {
+	for maxGor := 2; maxGor <= 4; maxGor++ {
+		SetMaxGor(maxGor)
 		for i := 0; i < len(lsPrep); i += 2 {
 
 			fillSrc()

@@ -257,7 +257,7 @@ isort:
 func gLongB(ar [][]byte, sv *syncVar) {
 	longB(ar, sv)
 
-	if atomic.AddUint64(&sv.nGor, ^uint64(0)) == 0 { // decrease goroutine counter
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 { // decrease goroutine counter
 		sv.done <- 0 // we are the last, all done
 	}
 }
@@ -293,7 +293,7 @@ start:
 		return
 	}
 
-	// max goroutines? not atomic but good enough
+	// max goroutines?
 	if sv == nil || gorFull(sv) {
 		longB(aq, sv) // recurse on the shorter range
 		goto start
@@ -301,16 +301,16 @@ start:
 
 	// new-goroutine sort on the longer range only when
 	// both ranges are big and max goroutines is not exceeded
-	atomic.AddUint64(&sv.nGor, 1) // increase goroutine counter
+	atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 	go gLongB(ar, sv)
 	ar = aq
 	goto start
 }
 
-// sortB concurrently sorts ar in ascending lexicographic order.
-func sortB(ar [][]byte, limit gorLimit) {
+// sortBMG concurrently sorts ar in ascending lexicographic order.
+func sortBMG(ar [][]byte, limit uint32) {
 
-	if len(ar) < 2*(MaxLenRecFC+1) || limit.value() <= 1 {
+	if len(ar) < 2*(MaxLenRecFC+1) || limit <= 1 {
 
 		if len(ar) > MaxLenRecFC { // single-goroutine sorting
 			longB(ar, nil)
@@ -323,7 +323,7 @@ func sortB(ar [][]byte, limit gorLimit) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
+	sv := syncVar{nGor: 1, maxGor: limit, done: make(chan int)}
 	for {
 		// concurrent dual partitioning with done
 		k := partConB(ar, sv.done)
@@ -339,7 +339,7 @@ func sortB(ar [][]byte, limit gorLimit) {
 
 		// handle shorter range
 		if len(aq) > MaxLenRecFC {
-			atomic.AddUint64(&sv.nGor, 1) // increase goroutine counter
+			atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 			go gLongB(aq, &sv)
 
 		} else if len(aq) > MaxLenInsFC {
@@ -357,7 +357,7 @@ func sortB(ar [][]byte, limit gorLimit) {
 
 	longB(ar, &sv) // we know len(ar) > MaxLenRecFC
 
-	if atomic.AddUint64(&sv.nGor, ^uint64(0)) != 0 { // decrease goroutine counter
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) != 0 { // decrease goroutine counter
 		<-sv.done // we are not the last, wait
 	}
 }

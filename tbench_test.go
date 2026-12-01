@@ -2,6 +2,7 @@ package sorty
 
 import (
 	"os"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jfcg/sixb/v3"
@@ -25,7 +26,7 @@ func BenchmarkSortB(b *testing.B) {
 			}
 		}
 		b.StartTimer()
-		sortB(slc, 0)
+		sortBMG(slc, atomic.LoadUint32(&_maxGor))
 		b.StopTimer()
 	}
 	if isSortedB(slc) != 0 {

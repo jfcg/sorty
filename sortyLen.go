@@ -6,7 +6,10 @@
 
 package sorty
 
-import "reflect"
+import (
+	"reflect"
+	"sync/atomic"
+)
 
 // IsSortedLen returns 0 if ar is sorted 'by length' in ascending order, otherwise
 // it returns i > 0 with len(ar[i]) < len(ar[i-1]). ar's (underlying) type can be
@@ -34,19 +37,27 @@ func IsSortedLen(ar any) int {
 //
 // otherwise it panics.
 //
-// An optional maxGor overrides [MaxGor] for this call, including the caller.
-// Values 0 and 1 disable concurrency. If omitted, the live global MaxGor is used.
-// Passing more than one maxGor value panics.
+// The goroutine limit is the default set by [SetMaxGor] when the call starts.
 //
 //go:nosplit
-func SortLen(ar any, maxGor ...uint64) {
-	limit := sortLimit(maxGor)
+func SortLen(ar any) {
+	SortLenMG(ar, int(atomic.LoadUint32(&_maxGor)))
+}
+
+// SortLenMG sorts ar like [SortLen], using maxGor as this call's goroutine limit,
+// including the caller. Values are clamped to the range from [GorLow] to
+// [GorHigh]. A limit of 1 disables concurrency. The default set by [SetMaxGor]
+// does not affect this call.
+//
+//go:nosplit
+func SortLenMG(ar any, maxGor int) {
+	limit := clampMaxGor(maxGor)
 	ptr, len, kind := extractSK(ar)
 	switch {
 	case kind == reflect.String:
-		sortHL(toSlc[string](ptr, len), limit)
+		sortHLMG(toSlc[string](ptr, len), limit)
 	case kind >= sliceBias:
-		sortHL(toSlc[[]struct{}](ptr, len), limit)
+		sortHLMG(toSlc[[]struct{}](ptr, len), limit)
 	default:
 		panic("sorty: SortLen: invalid input type")
 	}

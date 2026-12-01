@@ -19,44 +19,41 @@ package sorty
 
 import (
 	"reflect"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/jfcg/sixb/v3"
 )
 
-// MaxGor is the default maximum number of goroutines (including caller) that can
-// be concurrently used for sorting per Sort*() call. An optional trailing argument
-// to [Sort], [SortSlice] or [SortLen] overrides it for that call. MaxGor can be
-// changed live, even during ongoing calls without an override. MaxGor ≤ 1 (or a
-// short input) yields single-goroutine sorting: sorty will not create any goroutines
-// or channel.
-var MaxGor uint64 = 3
+const (
+	// GorLow is the minimum goroutine limit, including the caller.
+	GorLow = 1
+	// GorHigh is the maximum goroutine limit, including the caller.
+	GorHigh = 1024
+)
 
-// A zero gorLimit follows the live global MaxGor; explicit zero is normalized to
-// one so that it still requests single-goroutine sorting.
-type gorLimit uint64
+var _maxGor uint32 = 3
 
-func sortLimit(maxGor []uint64) gorLimit {
-	if len(maxGor) == 0 {
-		return 0
-	}
-	if len(maxGor) > 1 {
-		panic("sorty: expected at most one MaxGor argument")
-	}
-	return gorLimit(max(maxGor[0], 1))
+func clampMaxGor(maxGor int) uint32 {
+	return uint32(min(max(maxGor, GorLow), GorHigh))
 }
 
-func (limit gorLimit) value() uint64 {
-	if limit == 0 {
-		return MaxGor
-	}
-	return uint64(limit)
+// SetMaxGor sets the default goroutine limit, including the caller, for [Sort],
+// [SortSlice] and [SortLen]. The initial default is 3. Values are clamped to the
+// range from [GorLow] to [GorHigh]. A limit of 1 (or a short input) sorts without
+// creating any goroutines or channel.
+//
+// SetMaxGor is safe to call concurrently with sorting. Each sorting call keeps
+// the default in effect when it starts; changes apply to subsequent calls.
+// Use [SortMG], [SortSliceMG] or [SortLenMG] to set a limit for an individual call.
+func SetMaxGor(maxGor int) {
+	atomic.StoreUint32(&_maxGor, clampMaxGor(maxGor))
 }
 
 func init() {
-	if !(4097 > MaxGor && MaxGor > 0 && MaxLenRec > MaxLenRecFC && MaxLenRecFC >
+	if !(MaxLenRec > MaxLenRecFC && MaxLenRecFC >
 		2*MaxLenIns && MaxLenIns > MaxLenInsFC && MaxLenInsFC > 2*nsShort) {
-		panic("sorty: check your MaxGor/MaxLen* values")
+		panic("sorty: check your MaxLen* values")
 	}
 }
 
@@ -102,17 +99,14 @@ func Search(n int, fn func(int) bool) int {
 
 // synchronization variables for [g]long*()
 type syncVar struct {
-	nGor  uint64   // number of sorting goroutines
-	done  chan int // end signal
-	limit gorLimit
+	nGor   uint32   // number of sorting goroutines including caller
+	maxGor uint32   // maximum number of concurrent goroutines per call
+	done   chan int // end signal
 }
 
 // gorFull returns true if goroutine quota is full, inlined
-//
-//go:norace
 func gorFull(sv *syncVar) bool {
-	mg := sv.limit.value()
-	return sv.nGor >= mg
+	return atomic.LoadUint32(&sv.nGor) >= sv.maxGor
 }
 
 const (
