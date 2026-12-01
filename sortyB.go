@@ -308,9 +308,9 @@ start:
 }
 
 // sortB concurrently sorts ar in ascending lexicographic order.
-func sortB(ar [][]byte) {
+func sortB(ar [][]byte, limit gorLimit) {
 
-	if len(ar) < 2*(MaxLenRecFC+1) || MaxGor <= 1 {
+	if len(ar) < 2*(MaxLenRecFC+1) || limit.value() <= 1 {
 
 		if len(ar) > MaxLenRecFC { // single-goroutine sorting
 			longB(ar, nil)
@@ -323,8 +323,7 @@ func sortB(ar [][]byte) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{1, // number of goroutines including this
-		make(chan int)} // end signal
+	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
 	for {
 		// concurrent dual partitioning with done
 		k := partConB(ar, sv.done)

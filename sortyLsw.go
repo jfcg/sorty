@@ -333,11 +333,15 @@ start:
 // [Lesswap] is a contract between users and sorty. Strict
 // comparator, r!=s check, swap and returns are all necessary.
 //
+// An optional maxGor overrides [MaxGor] for this call, including the caller.
+// Values 0 and 1 disable concurrency. If omitted, the live global MaxGor is used.
+// Passing more than one maxGor value panics.
+//
 //go:nosplit
-func Sort(n int, lsw Lesswap) {
-
+func Sort(n int, lsw Lesswap, maxGor ...uint64) {
+	limit := sortLimit(maxGor)
 	n-- // high index
-	if n <= 2*MaxLenRecFC || MaxGor <= 1 {
+	if n <= 2*MaxLenRecFC || limit.value() <= 1 {
 
 		if n >= MaxLenRecFC { // single-goroutine sorting
 			long(lsw, 0, n, nil)
@@ -350,8 +354,7 @@ func Sort(n int, lsw Lesswap) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{1, // number of goroutines including this
-		make(chan int)} // end signal
+	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
 	lo, hi := 0, n
 	for {
 		// concurrent dual partitioning with done

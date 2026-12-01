@@ -86,11 +86,15 @@ func isValueSort(srf func(any)) bool {
 }
 
 var (
-	stdSortPtr  = reflect.ValueOf(stdSort).Pointer()   // standard sort.Slice
-	stdSlicePtr = reflect.ValueOf(stdSlice).Pointer()  // standard slices.Sort
-	sortSlcPtr  = reflect.ValueOf(SortSlice).Pointer() // sorty
-	sortLswPtr  = reflect.ValueOf(sortLsw).Pointer()   // sorty
+	stdSortPtr  = reflect.ValueOf(stdSort).Pointer()          // standard sort.Slice
+	stdSlicePtr = reflect.ValueOf(stdSlice).Pointer()         // standard slices.Sort
+	sortSlcPtr  = reflect.ValueOf(sortSliceDefault).Pointer() // sorty
+	sortLswPtr  = reflect.ValueOf(sortLsw).Pointer()          // sorty
 )
+
+// Adapters retain the one-argument signature used by the comparison harness.
+func sortSliceDefault(ar any) { SortSlice(ar) }
+func sortLenDefault(ar any)   { SortLen(ar) }
 
 func stdSort(ar any) {
 	ptr, len, kind := extractSK(ar)
@@ -378,7 +382,7 @@ var stNames = [4]string{"sorty-1", "sorty-2", "sorty-3", "sorty-4"}
 // optionally compare with standard sort.Slice
 func sumDurU4(compStd bool) (sum float64) {
 	for MaxGor = 1; MaxGor <= maxMaxGor; MaxGor++ {
-		sum += medianCpstCompare(stNames[MaxGor-1], nil, SortSlice, compStd)
+		sum += medianCpstCompare(stNames[MaxGor-1], nil, sortSliceDefault, compStd)
 	}
 	return
 }
@@ -391,7 +395,7 @@ func U4toF4(buf []uint32) any {
 // optionally compare with standard sort.Slice
 func sumDurF4(compStd bool) (sum float64) {
 	for MaxGor = 1; MaxGor <= maxMaxGor; MaxGor++ {
-		sum += medianCpstCompare(stNames[MaxGor-1], U4toF4, SortSlice, compStd)
+		sum += medianCpstCompare(stNames[MaxGor-1], U4toF4, sortSliceDefault, compStd)
 	}
 	return
 }
@@ -424,7 +428,7 @@ func implantS(buf []uint32) any {
 // optionally compare with standard sort.Slice
 func sumDurS(compStd bool) (sum float64) {
 	for MaxGor = 1; MaxGor <= maxMaxGor; MaxGor++ {
-		sum += medianCpstCompare(stNames[MaxGor-1], implantS, SortSlice, compStd)
+		sum += medianCpstCompare(stNames[MaxGor-1], implantS, sortSliceDefault, compStd)
 	}
 	return
 }
@@ -452,7 +456,7 @@ func implantB(buf []uint32) any {
 // optionally compare with standard sort.Slice
 func sumDurB(compStd bool) (sum float64) {
 	for MaxGor = 1; MaxGor <= maxMaxGor; MaxGor++ {
-		sum += medianCpstCompare(stNames[MaxGor-1], implantB, SortSlice, compStd)
+		sum += medianCpstCompare(stNames[MaxGor-1], implantB, sortSliceDefault, compStd)
 	}
 	return
 }
@@ -481,7 +485,7 @@ func implantLenS(buf []uint32) any {
 // optionally compare with standard sort.Slice
 func sumDurLenS(compStd bool) (sum float64) {
 	for MaxGor = 1; MaxGor <= maxMaxGor; MaxGor++ {
-		sum += medianCpstCompare(stNames[MaxGor-1], implantLenS, SortLen, compStd)
+		sum += medianCpstCompare(stNames[MaxGor-1], implantLenS, sortLenDefault, compStd)
 	}
 	return
 }
@@ -510,7 +514,7 @@ func implantLenB(buf []uint32) any {
 // optionally compare with standard sort.Slice
 func sumDurLenB(compStd bool) (sum float64) {
 	for MaxGor = 1; MaxGor <= maxMaxGor; MaxGor++ {
-		sum += medianCpstCompare(stNames[MaxGor-1], implantLenB, SortLen, compStd)
+		sum += medianCpstCompare(stNames[MaxGor-1], implantLenB, sortLenDefault, compStd)
 	}
 	return
 }

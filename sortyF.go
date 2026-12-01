@@ -124,7 +124,7 @@ start:
 // sortF concurrently sorts ar in ascending order.
 //
 //go:nosplit
-func sortF[S ~[]T, T sb.Float](ar S) {
+func sortF[S ~[]T, T sb.Float](ar S, limit gorLimit) {
 	l, h := 0, len(ar)-1
 	if NaNoption == NaNlarge { // move NaNs to the end
 		for l <= h {
@@ -158,7 +158,7 @@ func sortF[S ~[]T, T sb.Float](ar S) {
 		ar = ar[l:]
 	}
 
-	if len(ar) < 2*(MaxLenRec+1) || MaxGor <= 1 {
+	if len(ar) < 2*(MaxLenRec+1) || limit.value() <= 1 {
 
 		if len(ar) > MaxLenRec { // single-goroutine sorting
 			longF(ar, nil)
@@ -171,8 +171,7 @@ func sortF[S ~[]T, T sb.Float](ar S) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{1, // number of goroutines including this
-		make(chan int)} // end signal
+	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
 	for {
 		// concurrent dual partitioning with done
 		_, pv := pivotO(ar, nsConc-1) // median-of-n pivot

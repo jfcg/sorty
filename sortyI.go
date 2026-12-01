@@ -114,9 +114,9 @@ start:
 // sortI concurrently sorts ar in ascending order.
 //
 //go:nosplit
-func sortI[S ~[]T, T sb.Integer](ar S) {
+func sortI[S ~[]T, T sb.Integer](ar S, limit gorLimit) {
 
-	if len(ar) < 2*(MaxLenRec+1) || MaxGor <= 1 {
+	if len(ar) < 2*(MaxLenRec+1) || limit.value() <= 1 {
 
 		if len(ar) > MaxLenRec { // single-goroutine sorting
 			longI(ar, nil)
@@ -129,8 +129,7 @@ func sortI[S ~[]T, T sb.Integer](ar S) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{1, // number of goroutines including this
-		make(chan int)} // end signal
+	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
 	for {
 		// concurrent dual partitioning with done
 		pv := pivotI(ar, nsConc) // median-of-n pivot

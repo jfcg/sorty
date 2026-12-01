@@ -34,14 +34,19 @@ func IsSortedLen(ar any) int {
 //
 // otherwise it panics.
 //
+// An optional maxGor overrides [MaxGor] for this call, including the caller.
+// Values 0 and 1 disable concurrency. If omitted, the live global MaxGor is used.
+// Passing more than one maxGor value panics.
+//
 //go:nosplit
-func SortLen(ar any) {
+func SortLen(ar any, maxGor ...uint64) {
+	limit := sortLimit(maxGor)
 	ptr, len, kind := extractSK(ar)
 	switch {
 	case kind == reflect.String:
-		sortHL(toSlc[string](ptr, len))
+		sortHL(toSlc[string](ptr, len), limit)
 	case kind >= sliceBias:
-		sortHL(toSlc[[]struct{}](ptr, len))
+		sortHL(toSlc[[]struct{}](ptr, len), limit)
 	default:
 		panic("sorty: SortLen: invalid input type")
 	}

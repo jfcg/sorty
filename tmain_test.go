@@ -158,7 +158,7 @@ func U4toF8(buf []uint32) any {
 }
 
 func sortSignal(buf []uint32, prepare func([]uint32) any, ch chan struct{}) {
-	copyPrepSortTest(buf, prepare, SortSlice)
+	copyPrepSortTest(buf, prepare, sortSliceDefault)
 	if ch != nil {
 		ch <- struct{}{}
 	}

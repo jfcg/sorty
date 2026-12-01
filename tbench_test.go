@@ -25,7 +25,7 @@ func BenchmarkSortB(b *testing.B) {
 			}
 		}
 		b.StartTimer()
-		sortB(slc)
+		sortB(slc, 0)
 		b.StopTimer()
 	}
 	if isSortedB(slc) != 0 {

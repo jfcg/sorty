@@ -24,11 +24,34 @@ import (
 	"github.com/jfcg/sixb/v3"
 )
 
-// MaxGor is the maximum number of goroutines (including caller) that can be
-// concurrently used for sorting per Sort*() call. MaxGor can be changed live, even
-// during ongoing Sort*() calls. MaxGor ≤ 1 (or a short input) yields single-goroutine
-// sorting: sorty will not create any goroutines or channel.
+// MaxGor is the default maximum number of goroutines (including caller) that can
+// be concurrently used for sorting per Sort*() call. An optional trailing argument
+// to [Sort], [SortSlice] or [SortLen] overrides it for that call. MaxGor can be
+// changed live, even during ongoing calls without an override. MaxGor ≤ 1 (or a
+// short input) yields single-goroutine sorting: sorty will not create any goroutines
+// or channel.
 var MaxGor uint64 = 3
+
+// A zero gorLimit follows the live global MaxGor; explicit zero is normalized to
+// one so that it still requests single-goroutine sorting.
+type gorLimit uint64
+
+func sortLimit(maxGor []uint64) gorLimit {
+	if len(maxGor) == 0 {
+		return 0
+	}
+	if len(maxGor) > 1 {
+		panic("sorty: expected at most one MaxGor argument")
+	}
+	return gorLimit(max(maxGor[0], 1))
+}
+
+func (limit gorLimit) value() uint64 {
+	if limit == 0 {
+		return MaxGor
+	}
+	return uint64(limit)
+}
 
 func init() {
 	if !(4097 > MaxGor && MaxGor > 0 && MaxLenRec > MaxLenRecFC && MaxLenRecFC >
@@ -79,15 +102,16 @@ func Search(n int, fn func(int) bool) int {
 
 // synchronization variables for [g]long*()
 type syncVar struct {
-	nGor uint64   // number of sorting goroutines
-	done chan int // end signal
+	nGor  uint64   // number of sorting goroutines
+	done  chan int // end signal
+	limit gorLimit
 }
 
 // gorFull returns true if goroutine quota is full, inlined
 //
 //go:norace
 func gorFull(sv *syncVar) bool {
-	mg := MaxGor
+	mg := sv.limit.value()
 	return sv.nGor >= mg
 }
 

@@ -102,9 +102,9 @@ start:
 }
 
 // sortS concurrently sorts ar in ascending lexicographic order.
-func sortS(ar []string) {
+func sortS(ar []string, limit gorLimit) {
 
-	if len(ar) < 2*(MaxLenRecFC+1) || MaxGor <= 1 {
+	if len(ar) < 2*(MaxLenRecFC+1) || limit.value() <= 1 {
 
 		if len(ar) > MaxLenRecFC { // single-goroutine sorting
 			longS(ar, nil)
@@ -117,8 +117,7 @@ func sortS(ar []string) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{1, // number of goroutines including this
-		make(chan int)} // end signal
+	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
 	for {
 		// concurrent dual partitioning with done
 		_, pv := pivotO(ar, nsConc-1) // median-of-n pivot

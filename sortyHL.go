@@ -316,9 +316,9 @@ start:
 // sortHL concurrently sorts ar by length in ascending order.
 //
 //go:nosplit
-func sortHL[S ~[]T, T hasLen](ar S) {
+func sortHL[S ~[]T, T hasLen](ar S, limit gorLimit) {
 
-	if len(ar) < 2*(MaxLenRec+1) || MaxGor <= 1 {
+	if len(ar) < 2*(MaxLenRec+1) || limit.value() <= 1 {
 
 		if len(ar) > MaxLenRec { // single-goroutine sorting
 			longHL(ar, nil)
@@ -331,8 +331,7 @@ func sortHL[S ~[]T, T hasLen](ar S) {
 	}
 
 	// create channel only when concurrent partitioning & sorting
-	sv := syncVar{1, // number of goroutines including this
-		make(chan int)} // end signal
+	sv := syncVar{nGor: 1, done: make(chan int), limit: limit}
 	for {
 		// concurrent dual partitioning with done
 		k := partConHL(ar, sv.done)
