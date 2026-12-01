@@ -51,8 +51,8 @@ isort:
 func gLongS(ar []string, sv *syncVar) {
 	longS(ar, sv)
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 { // decrease goroutine counter
-		sv.done <- 0 // we are the last, all done
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == gorWaiting+1 {
+		sv.done <- 0 // last worker, wake the waiting caller
 	}
 }
 
@@ -87,15 +87,14 @@ start:
 		return
 	}
 
-	// max goroutines?
-	if sv == nil || gorFull(sv) {
+	// reserve a worker slot, or continue in this goroutine
+	if sv == nil || !reserveGor(sv) {
 		longS(aq, sv) // recurse on the shorter range
 		goto start
 	}
 
 	// new-goroutine sort on the longer range only when
 	// both ranges are big and max goroutines is not exceeded
-	atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 	go gLongS(ar, sv)
 	ar = aq
 	goto start
@@ -118,7 +117,7 @@ func sortSMG(ar []string, limit uint32) {
 
 	// create channel only when concurrent partitioning & sorting
 	sv := syncVar{nGor: 1, maxGor: limit, done: make(chan int)}
-	for {
+	for reserveGor(&sv) {
 		// concurrent dual partitioning with done
 		_, pv := pivotO(ar, nsConc-1) // median-of-n pivot
 		k := partConO(ar, pv, sv.done)
@@ -134,17 +133,19 @@ func sortSMG(ar []string, limit uint32) {
 
 		// handle shorter range
 		if len(aq) > MaxLenRecFC {
-			atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
+			// Transfer the completed partition worker's slot to this sort.
 			go gLongS(aq, &sv)
-
-		} else if len(aq) > MaxLenInsFC {
-			shortS(aq)
 		} else {
-			insertionO(aq)
+			atomic.AddUint32(&sv.nGor, ^uint32(0)) // release partition worker's slot
+			if len(aq) > MaxLenInsFC {
+				shortS(aq)
+			} else {
+				insertionO(aq)
+			}
 		}
 
-		// longer range big enough? max goroutines?
-		if len(ar) < 2*(MaxLenRecFC+1) || gorFull(&sv) {
+		// longer range big enough?
+		if len(ar) < 2*(MaxLenRecFC+1) {
 			break
 		}
 		// dual partition longer range
@@ -152,7 +153,5 @@ func sortSMG(ar []string, limit uint32) {
 
 	longS(ar, &sv) // we know len(ar) > MaxLenRecFC
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) != 0 { // decrease goroutine counter
-		<-sv.done // we are not the last, wait
-	}
+	waitGor(&sv)
 }

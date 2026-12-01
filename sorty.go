@@ -99,14 +99,30 @@ func Search(n int, fn func(int) bool) int {
 
 // synchronization variables for [g]long*()
 type syncVar struct {
-	nGor   uint32   // number of sorting goroutines including caller
+	nGor   uint32   // caller plus reserved workers; gorWaiting marks the final wait
 	maxGor uint32   // maximum number of concurrent goroutines per call
 	done   chan int // end signal
 }
 
-// gorFull returns true if goroutine quota is full, inlined
-func gorFull(sv *syncVar) bool {
-	return atomic.LoadUint32(&sv.nGor) >= sv.maxGor
+// The count is at most GorHigh, leaving the high bit for completion signaling.
+const gorWaiting uint32 = 1 << 31
+
+// reserveGor atomically reserves a worker slot within this call's limit.
+func reserveGor(sv *syncVar) bool {
+	for n := atomic.LoadUint32(&sv.nGor); n&^gorWaiting < sv.maxGor; n = atomic.LoadUint32(&sv.nGor) {
+		if atomic.CompareAndSwapUint32(&sv.nGor, n, n+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// waitGor keeps the caller's slot reserved until every worker has finished.
+// Setting the flag atomically with the count prevents missed completion signals.
+func waitGor(sv *syncVar) {
+	if atomic.OrUint32(&sv.nGor, gorWaiting) != 1 {
+		<-sv.done
+	}
 }
 
 const (

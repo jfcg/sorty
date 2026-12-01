@@ -263,8 +263,8 @@ isort:
 func gLongHL[S ~[]T, T hasLen](ar S, sv *syncVar) {
 	longHL(ar, sv)
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 { // decrease goroutine counter
-		sv.done <- 0 // we are the last, all done
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == gorWaiting+1 {
+		sv.done <- 0 // last worker, wake the waiting caller
 	}
 }
 
@@ -299,15 +299,14 @@ start:
 		return
 	}
 
-	// max goroutines?
-	if sv == nil || gorFull(sv) {
+	// reserve a worker slot, or continue in this goroutine
+	if sv == nil || !reserveGor(sv) {
 		longHL(aq, sv) // recurse on the shorter range
 		goto start
 	}
 
 	// new-goroutine sort on the longer range only when
 	// both ranges are big and max goroutines is not exceeded
-	atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 	go gLongHL(ar, sv)
 	ar = aq
 	goto start
@@ -332,7 +331,7 @@ func sortHLMG[S ~[]T, T hasLen](ar S, limit uint32) {
 
 	// create channel only when concurrent partitioning & sorting
 	sv := syncVar{nGor: 1, maxGor: limit, done: make(chan int)}
-	for {
+	for reserveGor(&sv) {
 		// concurrent dual partitioning with done
 		k := partConHL(ar, sv.done)
 		var aq S
@@ -347,17 +346,19 @@ func sortHLMG[S ~[]T, T hasLen](ar S, limit uint32) {
 
 		// handle shorter range
 		if len(aq) > MaxLenRec {
-			atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
+			// Transfer the completed partition worker's slot to this sort.
 			go gLongHL(aq, &sv)
-
-		} else if len(aq) > MaxLenIns {
-			shortHL(aq)
 		} else {
-			insertionHL(aq)
+			atomic.AddUint32(&sv.nGor, ^uint32(0)) // release partition worker's slot
+			if len(aq) > MaxLenIns {
+				shortHL(aq)
+			} else {
+				insertionHL(aq)
+			}
 		}
 
-		// longer range big enough? max goroutines?
-		if len(ar) < 2*(MaxLenRec+1) || gorFull(&sv) {
+		// longer range big enough?
+		if len(ar) < 2*(MaxLenRec+1) {
 			break
 		}
 		// dual partition longer range
@@ -365,7 +366,5 @@ func sortHLMG[S ~[]T, T hasLen](ar S, limit uint32) {
 
 	longHL(ar, &sv) // we know len(ar) > MaxLenRec
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) != 0 { // decrease goroutine counter
-		<-sv.done // we are not the last, wait
-	}
+	waitGor(&sv)
 }

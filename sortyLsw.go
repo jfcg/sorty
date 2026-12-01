@@ -263,8 +263,8 @@ isort:
 func gLong(lsw Lesswap, lo, hi int, sv *syncVar) {
 	long(lsw, lo, hi, sv)
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 { // decrease goroutine counter
-		sv.done <- 0 // we are the last, all done
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == gorWaiting+1 {
+		sv.done <- 0 // last worker, wake the waiting caller
 	}
 }
 
@@ -299,15 +299,14 @@ start:
 		return
 	}
 
-	// max goroutines?
-	if sv == nil || gorFull(sv) {
+	// reserve a worker slot, or continue in this goroutine
+	if sv == nil || !reserveGor(sv) {
 		long(lsw, l, h, sv) // recurse on the shorter range
 		goto start
 	}
 
 	// new-goroutine sort on the longer range only when
 	// both ranges are big and max goroutines is not exceeded
-	atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
 	go gLong(lsw, lo, hi, sv)
 	lo, hi = l, h
 	goto start
@@ -364,7 +363,7 @@ func SortMG(n int, lsw Lesswap, maxGor int) {
 	// create channel only when concurrent partitioning & sorting
 	sv := syncVar{nGor: 1, maxGor: limit, done: make(chan int)}
 	lo, hi := 0, n
-	for {
+	for reserveGor(&sv) {
 		// concurrent dual partitioning with done
 		l := partCon(lsw, lo, hi, sv.done)
 		h := l - 1
@@ -379,17 +378,19 @@ func SortMG(n int, lsw Lesswap, maxGor int) {
 
 		// handle shorter range
 		if n >= MaxLenRecFC {
-			atomic.AddUint32(&sv.nGor, 1) // increase goroutine counter
+			// Transfer the completed partition worker's slot to this sort.
 			go gLong(lsw, l, h, &sv)
-
-		} else if n >= MaxLenInsFC {
-			short(lsw, l, h)
 		} else {
-			insertion(lsw, l, h)
+			atomic.AddUint32(&sv.nGor, ^uint32(0)) // release partition worker's slot
+			if n >= MaxLenInsFC {
+				short(lsw, l, h)
+			} else {
+				insertion(lsw, l, h)
+			}
 		}
 
-		// longer range big enough? max goroutines?
-		if no <= 2*MaxLenRecFC || gorFull(&sv) {
+		// longer range big enough?
+		if no <= 2*MaxLenRecFC {
 			break
 		}
 		// dual partition longer range
@@ -397,7 +398,5 @@ func SortMG(n int, lsw Lesswap, maxGor int) {
 
 	long(lsw, lo, hi, &sv) // we know hi-lo >= MaxLenRecFC
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) != 0 { // decrease goroutine counter
-		<-sv.done // we are not the last, wait
-	}
+	waitGor(&sv)
 }

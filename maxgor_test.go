@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"unsafe"
 )
 
@@ -201,6 +202,68 @@ func TestSortMaxGorConcurrent(t *testing.T) {
 			}
 		})
 		wg.Wait()
+	}
+}
+
+func TestSortMaxGorQuota(t *testing.T) {
+	restoreMaxGor(t)
+	for _, procs := range []int{1, 4} {
+		t.Run(fmt.Sprintf("GOMAXPROCS=%d", procs), func(t *testing.T) {
+			previous := runtime.GOMAXPROCS(procs)
+			t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+			for _, limit := range []int{1, 2, 3, 4, 8} {
+				SetMaxGor(limit)
+				for name, sortFn := range map[string]func(int, Lesswap){
+					"default":  Sort,
+					"explicit": func(n int, lsw Lesswap) { SortMG(n, lsw, limit) },
+				} {
+					if got := measureMaxGorConcurrency(t, sortFn, nil); got > int32(limit) {
+						t.Errorf("%s limit=%d: peak callbacks = %d", name, limit, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSortMaxGorWaitingCaller(t *testing.T) {
+	for _, callerFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("callerFirst=%t", callerFirst), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sv := syncVar{nGor: 2, maxGor: 2, done: make(chan int)}
+				returned := make(chan struct{})
+				wait := func() {
+					waitGor(&sv)
+					close(returned)
+				}
+				if callerFirst {
+					go wait()
+					synctest.Wait() // caller is blocked waiting for the remaining worker
+					select {
+					case <-returned:
+						t.Fatal("sort returned before its worker")
+					default:
+					}
+					if reserveGor(&sv) {
+						t.Error("waiting caller's slot was available to another worker")
+						atomic.AddUint32(&sv.nGor, ^uint32(0))
+					}
+				}
+
+				ar := make([]int, 2*(MaxLenRecFC+1))
+				for i := range ar {
+					ar[i] = len(ar) - i
+				}
+				gLong(maxGorLesswap(ar), 0, len(ar)-1, &sv)
+				if !callerFirst {
+					wait()
+				}
+				<-returned
+				if !slices.IsSorted(ar) {
+					t.Error("worker did not finish sorting")
+				}
+			})
+		})
 	}
 }
 
