@@ -19,6 +19,10 @@ sorty.SortMG(n, lesswap, 4)
 The limit includes the caller and is clamped to the public bounds `GorLow` (1)
 and `GorHigh` (1024), without panicking. A limit of 1 or less disables concurrency.
 Each call retains its own limit, so concurrent sorts can use different settings.
+The limit counts active sorting goroutines, including partition workers and the
+caller while it sorts. Once the caller finishes its own work, its slot can be
+reused while it waits for the remaining workers; that waiting caller can be one
+additional goroutine.
 
 Set the default for subsequent `Sort`, `SortSlice`, and `SortLen` calls with:
 ```go

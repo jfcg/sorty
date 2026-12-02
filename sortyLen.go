@@ -44,10 +44,10 @@ func SortLen(ar any) {
 	SortLenMG(ar, int(atomic.LoadUint32(&_maxGor)))
 }
 
-// SortLenMG sorts ar like [SortLen], using maxGor as this call's goroutine limit,
-// including the caller. Values are clamped to the range from [GorLow] to
-// [GorHigh]. A limit of 1 disables concurrency. The default set by [SetMaxGor]
-// does not affect this call.
+// SortLenMG sorts ar like [SortLen], using maxGor as this call's active sorting
+// goroutine limit, including the caller while it sorts. Values are clamped to
+// the range from [GorLow] to [GorHigh]. A limit of 1 disables concurrency. The
+// default set by [SetMaxGor] does not affect this call.
 //
 //go:nosplit
 func SortLenMG(ar any, maxGor int) {

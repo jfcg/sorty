@@ -61,7 +61,7 @@ isort:
 func gLongI[S ~[]T, T sb.Integer](ar S, sv *syncVar) {
 	longI(ar, sv)
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == gorWaiting+1 {
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 {
 		sv.done <- 0 // last worker, wake the waiting caller
 	}
 }

@@ -263,7 +263,7 @@ isort:
 func gLongHL[S ~[]T, T hasLen](ar S, sv *syncVar) {
 	longHL(ar, sv)
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == gorWaiting+1 {
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 {
 		sv.done <- 0 // last worker, wake the waiting caller
 	}
 }

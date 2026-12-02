@@ -26,9 +26,9 @@ import (
 )
 
 const (
-	// GorLow is the minimum goroutine limit, including the caller.
+	// GorLow is the minimum active sorting goroutine limit, including the caller.
 	GorLow = 1
-	// GorHigh is the maximum goroutine limit, including the caller.
+	// GorHigh is the maximum active sorting goroutine limit, including the caller.
 	GorHigh = 1024
 )
 
@@ -38,10 +38,14 @@ func clampMaxGor(maxGor int) uint32 {
 	return uint32(min(max(maxGor, GorLow), GorHigh))
 }
 
-// SetMaxGor sets the default goroutine limit, including the caller, for [Sort],
+// SetMaxGor sets the default active sorting goroutine limit for [Sort],
 // [SortSlice] and [SortLen]. The initial default is 3. Values are clamped to the
 // range from [GorLow] to [GorHigh]. A limit of 1 (or a short input) sorts without
 // creating any goroutines or channel.
+//
+// The limit includes partition workers and the caller while it is sorting.
+// Once the caller finishes sorting, its slot can be reused while it waits for
+// the remaining workers, so there may be one additional waiting goroutine.
 //
 // SetMaxGor is safe to call concurrently with sorting. Each sorting call keeps
 // the default in effect when it starts; changes apply to subsequent calls.
@@ -99,17 +103,14 @@ func Search(n int, fn func(int) bool) int {
 
 // synchronization variables for [g]long*()
 type syncVar struct {
-	nGor   uint32   // caller plus reserved workers; gorWaiting marks the final wait
-	maxGor uint32   // maximum number of concurrent goroutines per call
-	done   chan int // end signal
+	nGor   uint32   // number of active sorting goroutines, including the caller
+	maxGor uint32   // maximum number of active sorting goroutines per call
+	done   chan int // partition result or final completion signal
 }
-
-// The count is at most GorHigh, leaving the high bit for completion signaling.
-const gorWaiting uint32 = 1 << 31
 
 // reserveGor atomically reserves a worker slot within this call's limit.
 func reserveGor(sv *syncVar) bool {
-	for n := atomic.LoadUint32(&sv.nGor); n&^gorWaiting < sv.maxGor; n = atomic.LoadUint32(&sv.nGor) {
+	for n := atomic.LoadUint32(&sv.nGor); n < sv.maxGor; n = atomic.LoadUint32(&sv.nGor) {
 		if atomic.CompareAndSwapUint32(&sv.nGor, n, n+1) {
 			return true
 		}
@@ -117,10 +118,10 @@ func reserveGor(sv *syncVar) bool {
 	return false
 }
 
-// waitGor keeps the caller's slot reserved until every worker has finished.
-// Setting the flag atomically with the count prevents missed completion signals.
+// waitGor releases the caller's slot once it stops sorting. The last active
+// sorting goroutine brings the count to zero; if it is a worker, it signals done.
 func waitGor(sv *syncVar) {
-	if atomic.OrUint32(&sv.nGor, gorWaiting) != 1 {
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) != 0 {
 		<-sv.done
 	}
 }

@@ -58,9 +58,9 @@ func SortSlice(ar any) {
 }
 
 // SortSliceMG sorts ar like [SortSlice], using maxGor as this call's goroutine
-// limit, including the caller. Values are clamped to the range from [GorLow] to
-// [GorHigh]. A limit of 1 disables concurrency. The default set by [SetMaxGor]
-// does not affect this call.
+// limit for active sorting goroutines, including the caller while it sorts.
+// Values are clamped to the range from [GorLow] to [GorHigh]. A limit of 1
+// disables concurrency. The default set by [SetMaxGor] does not affect this call.
 func SortSliceMG(ar any, maxGor int) {
 	limit := clampMaxGor(maxGor)
 	ptr, len, kind := extractSK(ar)

@@ -263,7 +263,7 @@ isort:
 func gLong(lsw Lesswap, lo, hi int, sv *syncVar) {
 	long(lsw, lo, hi, sv)
 
-	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == gorWaiting+1 {
+	if atomic.AddUint32(&sv.nGor, ^uint32(0)) == 0 {
 		sv.done <- 0 // last worker, wake the waiting caller
 	}
 }
@@ -340,9 +340,9 @@ func Sort(n int, lsw Lesswap) {
 }
 
 // SortMG sorts the underlying collection like [Sort], using maxGor as this
-// call's goroutine limit, including the caller. Values are clamped to the range
-// from [GorLow] to [GorHigh]. A limit of 1 disables concurrency. The default set
-// by [SetMaxGor] does not affect this call.
+// call's active sorting goroutine limit, including the caller while it sorts.
+// Values are clamped to the range from [GorLow] to [GorHigh]. A limit of 1
+// disables concurrency. The default set by [SetMaxGor] does not affect this call.
 //
 //go:nosplit
 func SortMG(n int, lsw Lesswap, maxGor int) {

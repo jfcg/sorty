@@ -226,44 +226,93 @@ func TestSortMaxGorQuota(t *testing.T) {
 	}
 }
 
-func TestSortMaxGorWaitingCaller(t *testing.T) {
-	for _, callerFirst := range []bool{false, true} {
-		t.Run(fmt.Sprintf("callerFirst=%t", callerFirst), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				sv := syncVar{nGor: 2, maxGor: 2, done: make(chan int)}
-				returned := make(chan struct{})
-				wait := func() {
-					waitGor(&sv)
-					close(returned)
-				}
-				if callerFirst {
-					go wait()
-					synctest.Wait() // caller is blocked waiting for the remaining worker
-					select {
-					case <-returned:
-						t.Fatal("sort returned before its worker")
-					default:
-					}
-					if reserveGor(&sv) {
-						t.Error("waiting caller's slot was available to another worker")
-						atomic.AddUint32(&sv.nGor, ^uint32(0))
-					}
-				}
+func maxGorLongWorker[T any](n int, value func(int) T, compare func(T, T) int,
+	sortFn func([]T, *syncVar)) func(*syncVar) bool {
+	return func(sv *syncVar) bool {
+		ar := make([]T, n)
+		for i := range ar {
+			ar[i] = value(n - i)
+		}
+		sortFn(ar, sv)
+		return slices.IsSortedFunc(ar, compare)
+	}
+}
 
-				ar := make([]int, 2*(MaxLenRecFC+1))
-				for i := range ar {
-					ar[i] = len(ar) - i
-				}
-				gLong(maxGorLesswap(ar), 0, len(ar)-1, &sv)
-				if !callerFirst {
-					wait()
-				}
-				<-returned
-				if !slices.IsSorted(ar) {
-					t.Error("worker did not finish sorting")
-				}
+func TestSortMaxGorWaitingCaller(t *testing.T) {
+	intValue := func(v int) int { return v }
+	stringValue := func(v int) string { return fmt.Sprintf("%08d", v) }
+	workers := []struct {
+		name string
+		run  func(*syncVar) bool
+	}{
+		{"integer", maxGorLongWorker(MaxLenRec+1, intValue, cmp.Compare[int], gLongI[[]int, int])},
+		{"float", maxGorLongWorker(MaxLenRec+1, func(v int) float64 { return float64(v) },
+			cmp.Compare[float64], gLongF[[]float64, float64])},
+		{"string", maxGorLongWorker(MaxLenRecFC+1, stringValue, strings.Compare, gLongS)},
+		{"bytes", maxGorLongWorker(MaxLenRecFC+1, func(v int) []byte { return []byte(stringValue(v)) },
+			bytes.Compare, gLongB)},
+		{"length", maxGorLongWorker(MaxLenRec+1, func(v int) string { return strings.Repeat("x", v) },
+			func(a, b string) int { return cmp.Compare(len(a), len(b)) }, gLongHL[[]string, string])},
+		{"lesswap", maxGorLongWorker(MaxLenRecFC+1, intValue, cmp.Compare[int], func(ar []int, sv *syncVar) {
+			gLong(maxGorLesswap(ar), 0, len(ar)-1, sv)
+		})},
+	}
+	for _, worker := range workers {
+		for _, callerFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/callerFirst=%t", worker.name, callerFirst), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					sv := syncVar{nGor: 2, maxGor: 2, done: make(chan int)}
+					returned := make(chan struct{})
+					run := func() {
+						if !worker.run(&sv) {
+							t.Error("worker did not finish sorting")
+						}
+					}
+					wait := func() {
+						waitGor(&sv)
+						close(returned)
+					}
+					checkWaiting := func() {
+						t.Helper()
+						synctest.Wait()
+						select {
+						case <-returned:
+							t.Error("sort returned before its worker")
+						default:
+						}
+						if got := atomic.LoadUint32(&sv.nGor); got != 1 {
+							t.Errorf("active sorting goroutines = %d, want 1", got)
+						}
+					}
+					if callerFirst {
+						go wait()
+						checkWaiting()
+						if reserveGor(&sv) {
+							start, finished := make(chan struct{}), make(chan struct{})
+							go func() {
+								<-start
+								run()
+								close(finished)
+							}()
+							run() // finish the original worker while its replacement is held
+							checkWaiting()
+							close(start)
+							<-finished
+						} else {
+							t.Error("finished caller's slot was unavailable to another worker")
+							run()
+						}
+					} else {
+						run()
+						wait()
+					}
+					<-returned
+					if got := atomic.LoadUint32(&sv.nGor); got != 0 {
+						t.Errorf("active sorting goroutines after completion = %d, want 0", got)
+					}
+				})
 			})
-		})
+		}
 	}
 }
 
